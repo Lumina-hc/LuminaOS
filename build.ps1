@@ -296,6 +296,19 @@ foreach ($app in $APPS) {
     }
 }
 
+# --- Wayland client demo (lives in the OS repo, not the SDK) ---------------
+$WL_DEMO = "$ROOT\users\apps\wayland_demo.c"
+if (Test-Path $WL_DEMO) {
+    $ErrorActionPreference = "Continue"
+    & "$SDK\build_app.ps1" -Source $WL_DEMO -OutputDir "$SDK\out"
+    $ErrorActionPreference = $prev
+    $elf = "$SDK\out\wayland_demo.elf"
+    if (Test-Path $elf) {
+        Write-HddFile $HDD "WAYLAND.ELF" ([System.IO.File]::ReadAllBytes($elf))
+        Write-Host "  WAYLAND.ELF written"
+    }
+}
+
 # --- SDL3 demo (optional) -------------------------------------------------
 # Build it with ports/sdl3/build_sdl.sh + ports/sdl3/demo/build_demo.sh,
 # or let this script do it when the required tools are available.

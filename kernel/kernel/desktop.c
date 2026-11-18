@@ -64,6 +64,7 @@ static const desktop_icon_t icons[] = {
     { "System",   0x9B8CFF, "SYSTEM.ELF",   APP_LAUNCH },
     { "Terminal", 0x2FBF9F, "TERMINAL.ELF", APP_LAUNCH },
     { "SDL Demo", 0x8A6BFF, "SDLDEMO.ELF",  APP_LAUNCH },
+    { "Wayland",  0x4CC2FF, "WAYLAND.ELF",  APP_LAUNCH },
     { "Reboot",   0xE05A5A, 0,              APP_REBOOT },
     { "Shutdown", 0x8A93A6, 0,              APP_HALT  },
 };
@@ -1210,6 +1211,13 @@ int desktop_run(int fs_ready, const char* user)
                 wl_input_leave(g_wl_hover_sid);
                 g_wl_hover_sid = 0;
             }
+        }
+
+        int wheel = mouse_wheel_consume();
+        if (wheel) {
+            dt_win_t* ww = dt_wl_win_at(mx, my);
+            if (ww)
+                wl_input_axis(ww->wl_sid, 0, -wheel);
         }
 
         if (!g_foreground && hover != last_hover) {

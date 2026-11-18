@@ -783,6 +783,23 @@ static void send_pointer_frame(wl_client_t* c, int obj)
     msg_end(c, off);
 }
 
+static void send_pointer_axis(wl_client_t* c, int obj, uint32_t axis,
+                              int32_t value)
+{
+    uint32_t off = msg_begin(c, (uint32_t)obj, 4);
+    msg_u32(c, timer_ticks());
+    msg_u32(c, axis);
+    msg_i32(c, value);
+    msg_end(c, off);
+}
+
+static void send_pointer_axis_source(wl_client_t* c, int obj, uint32_t source)
+{
+    uint32_t off = msg_begin(c, (uint32_t)obj, 6);
+    msg_u32(c, source);
+    msg_end(c, off);
+}
+
 static void send_keyboard_enter(wl_client_t* c, int obj, uint32_t surface)
 {
     uint32_t off = msg_begin(c, (uint32_t)obj, 1);
@@ -1749,6 +1766,23 @@ void wl_input_button(int id, int button, int down, int x, int y)
         s->pointer_entered = 1;
     }
     send_pointer_button(c, c->pointer_obj, button, down, x, y);
+    send_pointer_frame(c, c->pointer_obj);
+}
+
+void wl_input_axis(int id, int axis, int steps)
+{
+    wl_surface_t* s = surf_by_id(id);
+    if (!s || !s->mapped)
+        return;
+    wl_client_t* c = client_by_cid(s->client);
+    if (!c || !c->pointer_obj)
+        return;
+    if (!s->pointer_entered)
+        return;
+
+    int32_t value = steps * 10 * 256;
+    send_pointer_axis(c, c->pointer_obj, (uint32_t)axis, value);
+    send_pointer_axis_source(c, c->pointer_obj, 0);
     send_pointer_frame(c, c->pointer_obj);
 }
 

@@ -37,6 +37,7 @@ static int sync_done;
 static int ptr_x = W / 2;
 static int ptr_y = H / 2;
 static int ptr_down;
+static int axis_acc;
 static int last_key = -1;
 static void* keymap_ptr;
 static uint32_t ticks;
@@ -150,6 +151,12 @@ static void draw_frame(uint32_t* p)
 
     if (keymap_ptr)
         fill_rect(p, W - 14, 8, 6, 6, 0x39C48B);
+
+    int bar = axis_acc % (H - 20);
+    if (bar < 0)
+        bar += H - 20;
+    fill_rect(p, W - 26, 20, 8, H - 40, 0x2A3344);
+    fill_rect(p, W - 26, 20, 8, bar, 0xFFD166);
 }
 
 static void send_get_registry(void)
@@ -263,6 +270,10 @@ static void handle_event(const uint8_t* m, uint32_t size)
         uint32_t state = wl_arg_u32(&a);
         if (button == 0x110)
             ptr_down = (state == 1);
+    } else if (id == ID_POINTER && op == 4) {
+        (void)wl_arg_u32(&a);
+        (void)wl_arg_u32(&a);
+        axis_acc += wl_arg_i32(&a) / 256;
     } else if (id == ID_KEYBOARD && op == 0) {
         (void)wl_arg_u32(&a);
         uint32_t fd = wl_arg_u32(&a);

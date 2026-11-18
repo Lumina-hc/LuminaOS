@@ -56,6 +56,7 @@ void wl_input_enter(int id, int x, int y);
 void wl_input_motion(int id, int x, int y);
 void wl_input_leave(int id);
 void wl_input_button(int id, int button, int down, int x, int y);
+void wl_input_axis(int id, int axis, int steps);
 void wl_input_keyboard_focus(int id);
 void wl_input_key(int id, int key, int down, uint32_t mods);
 void wl_input_close(int id);

@@ -12,6 +12,8 @@ static volatile int mouse_btn_left;
 static volatile int mouse_btn_right;
 static volatile int mouse_click_left;
 static volatile int mouse_prev_left;
+static volatile int mouse_wheel_acc;
+static int mouse_wheel_mode;
 static int mouse_max_x = 799;
 static int mouse_max_y = 599;
 
@@ -47,9 +49,21 @@ static void mouse_cmd(uint8_t cmd)
     inb(PS2_DATA);
 }
 
+static int mouse_get_id(void)
+{
+    mouse_wait_write();
+    outb(PS2_CMD, 0xD4);
+    mouse_wait_write();
+    outb(PS2_DATA, 0xF2);
+    mouse_wait_read();
+    inb(PS2_DATA);
+    mouse_wait_read();
+    return inb(PS2_DATA);
+}
+
 static void mouse_byte(uint8_t data)
 {
-    static uint8_t packet[3];
+    static uint8_t packet[4];
     static int cycle = 0;
 
     if (cycle == 0 && !(data & 0x08))
@@ -57,7 +71,7 @@ static void mouse_byte(uint8_t data)
 
     packet[cycle] = data;
     cycle++;
-    if (cycle < 3)
+    if (cycle < (mouse_wheel_mode ? 4 : 3))
         return;
 
     cycle = 0;
@@ -80,6 +94,8 @@ static void mouse_byte(uint8_t data)
     if (mouse_pos_y < 0) mouse_pos_y = 0;
     if (mouse_pos_x > mouse_max_x) mouse_pos_x = mouse_max_x;
     if (mouse_pos_y > mouse_max_y) mouse_pos_y = mouse_max_y;
+
+    mouse_wheel_acc += mouse_wheel_mode ? (int8_t)packet[3] : 0;
 
     mouse_btn_left = packet[0] & 0x01;
     mouse_btn_right = packet[0] & 0x02;
@@ -124,6 +140,12 @@ void mouse_init(void)
     mouse_cmd(0xF6);
     mouse_cmd(0xF3);
     mouse_cmd(0xC8);
+    mouse_cmd(0xF3);
+    mouse_cmd(0x64);
+    mouse_cmd(0xF3);
+    mouse_cmd(0x50);
+    int dev_id = mouse_get_id();
+    mouse_wheel_mode = (dev_id == 3 || dev_id == 4);
     mouse_cmd(0xE8);
     mouse_cmd(0x03);
     mouse_cmd(0xE6);
@@ -192,4 +214,11 @@ int mouse_click_consume(void)
         return 1;
     }
     return 0;
+}
+
+int mouse_wheel_consume(void)
+{
+    int w = mouse_wheel_acc;
+    mouse_wheel_acc = 0;
+    return w;
 }

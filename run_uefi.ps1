@@ -49,6 +49,7 @@ $qemu_args += @("-drive", "file=$esp,format=raw,if=ide,media=disk")
 
 if ($Headless) {
     $qemu_args += @("-display", "none", "-monitor", "tcp:127.0.0.1:5555,server,nowait")
+    $qemu_args += @("-qmp", "tcp:127.0.0.1:5556,server,nowait")
 } else {
     $qemu_args += @("-display", "gtk,zoom-to-fit=on,full-screen=on")
 }
