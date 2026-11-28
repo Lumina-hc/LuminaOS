@@ -112,7 +112,7 @@ static void run_cmd(const char *cmd)
         push_num("used  kb ", si.mem_used_kb);
         push_num("heap  kb ", si.heap_free_kb);
     } else if (!SDL_strcmp(head, "ver")) {
-        push("LuminaOS 0.7.6 x86_64 hybrid kernel");
+        push("LuminaOS 0.7.7 x86_64 hybrid kernel");
     } else if (!SDL_strcmp(head, "clear")) {
         line_count = 0;
     } else if (!SDL_strcmp(head, "echo")) {

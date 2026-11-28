@@ -20,7 +20,7 @@ static void render(ui_t *u)
 
     ui_fill(u, 0, 0, u->w, 56, UI_ACCENT);
     ui_text(u, 24, 14, "LuminaOS", 0x00181818, 2);
-    ui_text(u, 24 + ui_text_w("LuminaOS", 2) + 12, 22, "v0.7.6", 0x00402010, 1);
+    ui_text(u, 24 + ui_text_w("LuminaOS", 2) + 12, 22, "v0.7.7", 0x00402010, 1);
 
     ui_text(u, 40, 82, "A small hobby operating system", UI_TEXT, 1);
     ui_text(u, 40, 102, "built for learning and fun.", UI_TEXT, 1);

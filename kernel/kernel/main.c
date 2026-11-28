@@ -73,7 +73,7 @@ static void print_uint(uint32_t value)
 static void print_banner(void)
 {
     tty_puts("============================================\n");
-    tty_puts("         LuminaOS v0.7.6 - 64-bit\n");
+    tty_puts("         LuminaOS v0.7.7 - 64-bit\n");
     tty_puts("============================================\n\n");
     tty_puts("Type 'help' for commands\n\n");
 }
@@ -697,7 +697,7 @@ void kernel_main(uint8_t boot_drive)
         }
         else if (str_equ(cmd, "ver"))
         {
-            tty_puts("LuminaOS v0.7.6\n");
+            tty_puts("LuminaOS v0.7.7\n");
             tty_puts("Architecture: x86_64 (64-bit)\n");
             tty_puts("Kernel: Hybrid\n");
             tty_puts("Filesystem: FAT16\n");

@@ -134,7 +134,7 @@ static void draw_page_welcome(void)
     gfx_draw_text(px + (pw - tw) / 2, py + 250, name, COL_TITLE, GFX_TRANSPARENT);
 
     char line[32];
-    copy_str(line, "v0.7.6", sizeof(line));
+    copy_str(line, "v0.7.7", sizeof(line));
     int lw = gfx_text_width(line);
     gfx_draw_text(px + (pw - lw) / 2, py + 274, line, COL_DIM, GFX_TRANSPARENT);
 }

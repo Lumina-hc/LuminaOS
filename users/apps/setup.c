@@ -163,8 +163,8 @@ static void draw_page_welcome(void)
     ui_fill(&ui, lx + 16, py + 142, 26, 3, 0x00FFFFFF);
 
     ui_text(&ui, px + (PW - ui_text_w("LuminaOS", 1)) / 2, py + 200, "LuminaOS", UI_TEXT, 1);
-    ui_text(&ui, px + (PW - ui_text_w("version 0.7.6", 1)) / 2, py + 226,
-            "version 0.7.6", UI_TEXT_DIM, 1);
+    ui_text(&ui, px + (PW - ui_text_w("version 0.7.7", 1)) / 2, py + 226,
+            "version 0.7.7", UI_TEXT_DIM, 1);
     const char *tour = tx("A few quick steps, then you are in.",
                           "三步设置，几乎不用打字。");
     ui_text(&ui, px + (PW - ui_text_w(tour, 1)) / 2, py + 256, tour, UI_TEXT_DIM, 1);

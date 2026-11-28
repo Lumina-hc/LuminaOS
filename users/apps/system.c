@@ -73,7 +73,7 @@ static void render(ui_t *u)
     ui_fill(u, 0, 0, u->w, 34, UI_PANEL_HI);
     ui_border(u, 0, 0, u->w, u->h, UI_BORDER);
     ui_text(u, 12, 9, "System", UI_TEXT, 1);
-    ui_text(u, u->w - 160, 9, "LuminaOS 0.7.6", UI_ACCENT, 1);
+    ui_text(u, u->w - 160, 9, "LuminaOS 0.7.7", UI_ACCENT, 1);
 
     ui_text(u, 40, 56, "Hardware and kernel", UI_TEXT, 1);
 
