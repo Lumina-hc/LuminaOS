@@ -22,7 +22,11 @@
 #include <kernel/io.h>
 #include <kernel/timer.h>
 #include <kernel/sched.h>
-#include <users/password_services.h>
+#include <kernel/auth.h>
+#include <kernel/config.h>
+#include <kernel/i18n.h>
+#include <kernel/time.h>
+#include <kernel/setup.h>
 #include <stdint.h>
 
 extern void enter_user_mode(uint64_t rip, uint64_t rsp, uint64_t cs, uint64_t ss, uint64_t rflags);
@@ -542,78 +546,6 @@ static void print_prompt(void)
 #define SYSCALL_STACK_SIZE (32 * 1024)
 static uint32_t syscall_stack;
 
-static int login_screen(void)
-{
-    password_service_init();
-
-    const char* msg = "";
-    uint32_t msg_col = 0x00FF6B6B;
-
-    while (1) {
-        int mx = mouse_x();
-        int my = mouse_y();
-
-        if (mouse_click_consume())
-            password_service_mouse(mx, my, 1);
-
-        int k;
-        while ((k = keyboard_getchar_nonblock()) >= 0) {
-            if (k == 27) {
-                cur_user[0] = '\0';
-                return 1;
-            }
-            password_service_key(k);
-        }
-
-        int act = password_service_action();
-        if (act == 1) {
-            password_service_reset_action();
-            if (db_check(name_input_value(), password_input_value())) {
-                str_copy(cur_user, name_input_value(), 16);
-                return 0;
-            }
-            msg = "Login failed";
-            msg_col = 0x00FF6B6B;
-        } else if (act == 2) {
-            password_service_reset_action();
-            int r = db_register(reg_name_input_value(), reg_password_input_value());
-            if (r == 0) {
-                str_copy(cur_user, reg_name_input_value(), 16);
-                return 0;
-            }
-            if (r == -2)
-                msg = "Use letters, digits, _";
-            else if (r == -3)
-                msg = "User already exists";
-            else if (r == -4)
-                msg = "User database full";
-            else
-                msg = "Register failed";
-            msg_col = 0x00FF6B6B;
-        }
-
-        password_service_tick(timer_ticks());
-
-        gfx_begin();
-        gfx_clear(0x000B1020);
-        password_service_draw();
-
-        if (*msg) {
-            int w = gfx_text_width(msg);
-            gfx_draw_text((gfx_width() - w) / 2, gfx_height() - 84, msg, msg_col,
-                          GFX_TRANSPARENT);
-        }
-        const char* hint = "Esc: continue as guest";
-        int hw = gfx_text_width(hint);
-        gfx_draw_text((gfx_width() - hw) / 2, gfx_height() - 56, hint, 0x006E7A8C,
-                      GFX_TRANSPARENT);
-
-        gfx_flush();
-        gfx_cursor_show(mx, my);
-        timer_wait(16);
-    }
-}
-
 void kernel_main(uint8_t boot_drive)
 {
     (void)boot_drive;
@@ -663,10 +595,25 @@ void kernel_main(uint8_t boot_drive)
 
     gfx_init(800, 600);
     mouse_init();
+
+    if (fs_ready) {
+        config_load();
+        i18n_set_lang(config_lang());
+        time_set_tz_offset(config_tz());
+    }
+
     desktop_splash();
+
     if (fs_ready)
-        login_screen();
+        desktop_begin_session();
     desktop_run(fs_ready, cur_user);
+    if (fs_ready) {
+        const char* su = desktop_session_user();
+        if (su && su[0])
+            str_copy(cur_user, su, 16);
+        else
+            cur_user[0] = '\0';
+    }
     gfx_disable();
     tty_clear();
     print_banner();

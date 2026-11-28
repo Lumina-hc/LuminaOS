@@ -1,31 +1,35 @@
-/*
-  Minimal freestanding C runtime glue for the LuminaOS SDL3 port.
 
-  SDL's bundled implementations in src/stdlib provide SDL_malloc/dlmalloc,
-  SDL_memcpy, SDL_strlen, SDL_snprintf, etc. This file only supplies the
-  handful of libc symbols that SDL's bundled code and GCC call directly:
-    - sbrk()      : dlmalloc MORECORE, backed by a static arena
-    - errno       : plain global lvalue used by dlmalloc / SDL_iostream
-    - sysconf()   : page size query from dlmalloc
-    - sched_yield(): dlmalloc spinlock yield -> LuminaOS YIELD syscall
-    - memcpy/memmove/memset/memcmp : dlmalloc + clients of the stdc macros
-    - strerror()  : SDL_iostream error messages
-    - a few POSIX stubs (lseek/read/write/close/getpid/time/_exit/abort/exit)
-  All syscalls go through the LuminaOS int 0x80 ABI (see app_libc.h in the
-  vendored LuminaOS-SDK).
-*/
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 #include <stddef.h>
 #include <stdint.h>
 #include <string.h>
 #include <errno.h>
 #include <sys/types.h>
 #include <sys/stat.h>
+#include <sys/mman.h>
+#include <poll.h>
+#include <signal.h>
 #include <time.h>
 
-/* ---- int 0x80 syscall primitive (LuminaOS ABI) ------------------------- */
+
 #define SYS_EXIT     0
 #define SYS_SLEEP    20
 #define SYS_YIELD    39
+#define SYS_DEBUG    47
 
 static inline long lumina_syscall(long n, long a1, long a2, long a3, long a4)
 {
@@ -38,7 +42,9 @@ static inline long lumina_syscall(long n, long a1, long a2, long a3, long a4)
     return r;
 }
 
-/* ---- errno ------------------------------------------------------------- */
+extern int lumina_wl_close_fd(int fd);
+
+
 int errno;
 
 char *strerror(int errnum)
@@ -58,20 +64,20 @@ char *strerror(int errnum)
     }
 }
 
-/* ---- sbrk: bump allocator over a static arena --------------------------
-   LuminaOS has no sbrk, so dlmalloc cannot grow the real heap. We hand it a
-   fixed-size, page-aligned arena and implement the Unix sbrk() contract:
-     sbrk(0)          -> current break (no change)
-     sbrk(+n)         -> old break, advance by n (rounded up to a page)
-     sbrk(-n)         -> attempt to shrink; supported as a simple rewind when
-                         n does not cross prior allocations.
-   Returns (void*)-1 and leaves the break unchanged on failure.
-*/
-/* Static arena backing dlmalloc. Kept modest because LuminaOS maps the whole
-   .bss (LOAD segment) into physical pages when loading an ELF; 1 MiB is
-   plenty for a software-framebuffer SDL app (a 320x200 XRGB8888 surface is
-   256 KiB) while leaving RAM for the kernel and other processes. Override
-   with -DLUMINA_SDL_HEAP_SIZE=... if an app needs more. */
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 #ifndef LUMINA_SDL_HEAP_SIZE
 #define LUMINA_SDL_HEAP_SIZE (1u * 1024u * 1024u)
 #endif
@@ -90,7 +96,7 @@ void *sbrk(long increment)
         return old;
     }
     if (increment > 0) {
-        /* Round the request up to a page boundary for dlmalloc. */
+
         unsigned long incr = ((unsigned long)increment + 4095ul) & ~4095ul;
         if ((unsigned long)(lumina_brk_end - lumina_brk) < incr) {
             return (void *)-1;
@@ -99,8 +105,8 @@ void *sbrk(long increment)
         return old;
     } else {
         long shr = -increment;
-        /* Only allow rewinding down to the arena start. dlmalloc treats a
-           failed shrink as "keep the memory", which is safe here. */
+
+
         if ((long)(lumina_brk - lumina_brk_start) < shr) {
             return (void *)-1;
         }
@@ -109,7 +115,7 @@ void *sbrk(long increment)
     }
 }
 
-/* ---- misc libc symbols used by SDL / GCC ------------------------------- */
+
 int sched_yield(void)
 {
     lumina_syscall(SYS_YIELD, 0, 0, 0, 0);
@@ -119,7 +125,7 @@ int sched_yield(void)
 long sysconf(int name)
 {
     (void)name;
-    return 4096; /* _SC_PAGESIZE */
+    return 4096;
 }
 
 void _exit(int status)
@@ -128,7 +134,7 @@ void _exit(int status)
     for (;;) { }
 }
 
-/* SDL_ExitProcess() calls this to terminate the current LUMINA process. */
+
 void lumina_sys_exit(void)
 {
     lumina_syscall(SYS_EXIT, 0, 0, 0, 0);
@@ -147,8 +153,8 @@ void exit(int status)
 
 int getpid(void)
 {
-    /* No GETPID wrapper is exposed through the compat header; 0 is fine for
-       SDL's single-process use of getpid (it is not called on LUMINA). */
+
+
     return 0;
 }
 
@@ -160,13 +166,41 @@ long read(int fd, void *buf, size_t count)
 
 long write(int fd, const void *buf, size_t count)
 {
-    (void)fd; (void)buf; (void)count;
-    return -1;
+    char line[256];
+    size_t n = 0;
+
+    if (!buf) {
+        return -1;
+    }
+    if (fd != 1 && fd != 2) {
+        return (long)count;
+    }
+    for (size_t i = 0; i < count && n < sizeof(line) - 1; i++) {
+        char ch = ((const char *)buf)[i];
+        if (ch == '\n' || ch == '\r') {
+            if (n) {
+                line[n] = '\0';
+                lumina_syscall(SYS_DEBUG, (long)line, 0, 0, 0);
+                lumina_syscall(SYS_DEBUG, (long)"\n", 0, 0, 0);
+                n = 0;
+            }
+            continue;
+        }
+        line[n++] = ch;
+    }
+    if (n) {
+        line[n] = '\0';
+        lumina_syscall(SYS_DEBUG, (long)line, 0, 0, 0);
+        lumina_syscall(SYS_DEBUG, (long)"\n", 0, 0, 0);
+    }
+    return (long)count;
 }
 
 int close(int fd)
 {
-    (void)fd;
+    if (lumina_wl_close_fd(fd) == 0) {
+        return 0;
+    }
     return -1;
 }
 
@@ -176,8 +210,8 @@ off_t lseek(int fd, off_t offset, int whence)
     return (off_t)-1;
 }
 
-/* A few generic SDL files (steam virtual gamepad, dlmalloc magic seed)
-   reference these POSIX helpers; on LUMINA they are meaningful no-ops. */
+
+
 int stat(const char *path, struct stat *buf)
 {
     (void)path; (void)buf;
@@ -186,19 +220,19 @@ int stat(const char *path, struct stat *buf)
 
 time_t time(time_t *tloc)
 {
-    /* dlmalloc uses time() only as a seed for its magic numbers. */
+
     if (tloc) {
         *tloc = 0;
     }
     return 0;
 }
 
-/* ---- memory helpers ----------------------------------------------------
-   SDL's own src/stdlib/SDL_memcpy.c, SDL_memmove.c and SDL_memset.c define
-   plain memcpy()/memmove()/memset() when HAVE_LIBC is off, so we must NOT
-   define those here (that would be a multiple definition). Only memcmp()
-   is missing from SDL's bundled set and is provided below.
-*/
+
+
+
+
+
+
 int memcmp(const void *a, const void *b, size_t n)
 {
     const unsigned char *x = (const unsigned char *)a;
@@ -209,6 +243,167 @@ int memcmp(const void *a, const void *b, size_t n)
         }
         x++;
         y++;
+    }
+    return 0;
+}
+
+
+
+
+
+
+
+extern int lumina_wl_memfd_create(const char *name, unsigned flags);
+extern int lumina_wl_ftruncate(int fd, long size);
+extern void *lumina_wl_map_fd(int fd);
+extern int lumina_wl_poll_fd(int fd, int timeout_ms);
+extern int lumina_wl_close_fd(int fd);
+
+int memfd_create(const char *name, unsigned int flags)
+{
+    return lumina_wl_memfd_create(name, flags);
+}
+
+int ftruncate(int fd, off_t length)
+{
+    return lumina_wl_ftruncate(fd, (long)length);
+}
+
+void *mmap(void *addr, size_t length, int prot, int flags, int fd, off_t offset)
+{
+    void *map;
+
+    (void)addr;
+    (void)length;
+    (void)prot;
+    (void)flags;
+    (void)offset;
+
+    map = lumina_wl_map_fd(fd);
+    return map ? map : MAP_FAILED;
+}
+
+int munmap(void *addr, size_t length)
+{
+    (void)addr;
+    (void)length;
+    return 0;
+}
+
+int fcntl(int fd, int cmd, ...)
+{
+    (void)fd;
+    (void)cmd;
+    return 0;
+}
+
+int unlink(const char *path)
+{
+    (void)path;
+    return 0;
+}
+
+int pipe2(int fds[2], int flags)
+{
+    (void)flags;
+    if (fds) {
+        fds[0] = -1;
+        fds[1] = -1;
+    }
+    return -1;
+}
+
+int mkostemp(char *template, int flags)
+{
+    (void)template;
+    (void)flags;
+    errno = ENOSYS;
+    return -1;
+}
+
+int poll(struct pollfd *fds, nfds_t nfds, int timeout)
+{
+    int ready = 0;
+
+    for (nfds_t i = 0; i < nfds; i++) {
+        int r;
+        fds[i].revents = 0;
+        r = lumina_wl_poll_fd(fds[i].fd, ready ? 0 : timeout);
+        if (r < 0) {
+
+            r = 1;
+        }
+        if (r > 0) {
+            fds[i].revents = fds[i].events;
+            ready++;
+        }
+    }
+    return ready;
+}
+
+
+int sigemptyset(sigset_t *set)
+{
+    if (set) {
+        *set = 0;
+    }
+    return 0;
+}
+
+int sigaddset(sigset_t *set, int sig)
+{
+    if (set) {
+        *set |= (sigset_t)1 << (sig & 63);
+    }
+    return 0;
+}
+
+int sigprocmask(int how, const sigset_t *set, sigset_t *oldset)
+{
+    (void)how;
+    (void)set;
+    if (oldset) {
+        *oldset = 0;
+    }
+    return 0;
+}
+
+int sigismember(const sigset_t *set, int sig)
+{
+    if (!set) {
+        return 0;
+    }
+    return (*set & ((sigset_t)1 << (sig & 63))) != 0;
+}
+
+int sigpending(sigset_t *set)
+{
+    if (set) {
+        *set = 0;
+    }
+    return 0;
+}
+
+int sigwait(const sigset_t *set, int *sig)
+{
+    (void)set;
+    (void)sig;
+    errno = EAGAIN;
+    return -1;
+}
+
+int nanosleep(const struct timespec *req, struct timespec *rem)
+{
+    long ms = 0;
+    if (rem) {
+        rem->tv_sec = 0;
+        rem->tv_nsec = 0;
+    }
+    if (req) {
+        ms = (long)req->tv_sec * 1000 + req->tv_nsec / 1000000;
+    }
+    if (ms > 0) {
+        lumina_syscall(SYS_SLEEP, ms, 0, 0, 0);
     }
     return 0;
 }

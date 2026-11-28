@@ -1,7 +1,7 @@
-/*
-  Minimal freestanding <sys/types.h> for the LuminaOS SDL3 port.
-  Provides the POSIX integer typedefs referenced by generic SDL files.
-*/
+
+
+
+
 #ifndef LUMINA_COMPAT_SYS_TYPES_H
 #define LUMINA_COMPAT_SYS_TYPES_H
 
@@ -16,7 +16,9 @@ typedef long     ssize_t;
 typedef uint32_t mode_t;
 typedef uint32_t ino_t;
 typedef int32_t  pid_t;
+typedef uint32_t uid_t;
+typedef uint32_t gid_t;
 typedef uint64_t off_t;
 typedef int64_t  time_t;
 
-#endif /* LUMINA_COMPAT_SYS_TYPES_H */
+#endif

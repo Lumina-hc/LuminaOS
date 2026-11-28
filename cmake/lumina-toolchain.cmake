@@ -38,13 +38,15 @@ set(CMAKE_CXX_COMPILER_WORKS TRUE)
 # arena. __LUMINA__ selects SDL_PLATFORM_LUMINA and the LUMINA config header.
 set(LUMINA_COMPAT_INCLUDE "${CMAKE_CURRENT_LIST_DIR}/../ports/sdl3/compat/include")
 file(TO_CMAKE_PATH "${LUMINA_COMPAT_INCLUDE}" LUMINA_COMPAT_INCLUDE)
+set(LUMINA_WAYLAND_INCLUDE "${CMAKE_CURRENT_LIST_DIR}/../ports/wayland/include")
+file(TO_CMAKE_PATH "${LUMINA_WAYLAND_INCLUDE}" LUMINA_WAYLAND_INCLUDE)
 
 # -ffunction-sections/-fdata-sections + --gc-sections at final link drop the
 # large amount of SDL code we don't use (unused subsystems pull in a lot via
 # cross references); -fno-asynchronous-unwind-tables removes ~100 KiB of
 # .eh_frame. Both matter because the LuminaOS ELF loader has size limits.
 set(CMAKE_C_FLAGS_INIT
-    "-ffreestanding -fno-pic -fno-pie -m64 -mno-red-zone -mno-mmx -mno-80387 -fno-stack-protector -fno-asynchronous-unwind-tables -fno-unwind-tables -ffunction-sections -fdata-sections -Wall -O2 -D__LUMINA__=1 -DSDL_SLOW_MEMCPY -DSDL_SLOW_MEMMOVE -DSDL_SLOW_MEMSET -DHAVE_MMAP=0 -I${LUMINA_COMPAT_INCLUDE}")
+    "-ffreestanding -fno-pic -fno-pie -m64 -mno-red-zone -mno-mmx -mno-80387 -fno-stack-protector -fno-asynchronous-unwind-tables -fno-unwind-tables -ffunction-sections -fdata-sections -Wall -O2 -D__LUMINA__=1 -DSDL_SLOW_MEMCPY -DSDL_SLOW_MEMMOVE -DSDL_SLOW_MEMSET -DHAVE_MMAP=0 -DHAVE_MEMFD_CREATE=1 -I${LUMINA_COMPAT_INCLUDE} -I${LUMINA_WAYLAND_INCLUDE}")
 set(CMAKE_CXX_FLAGS_INIT "${CMAKE_C_FLAGS_INIT}")
 
 # Only search the toolchain's own headers/sysroot, never the host's.

@@ -120,6 +120,8 @@ typedef struct {
     int ev_overflow;
     int pending_fd[WL_MAX_FDS];
     int pending_fd_count;
+    int out_fd[WL_MAX_FDS];
+    int out_fd_count;
     int pointer_obj;
     int keyboard_obj;
     int km_mapped;
@@ -545,6 +547,7 @@ static void surface_destroy(wl_client_t* c, wl_surface_t* s);
 static void buffer_release(wl_client_t* c, int idx);
 static void send_xdg_configure(wl_client_t* c, wl_surface_t* s);
 static void push_fd(wl_client_t* c, int fd);
+static void push_out_fd(wl_client_t* c, int fd);
 
 static void send_delete_id(wl_client_t* c, uint32_t id)
 {
@@ -852,12 +855,7 @@ static void send_keyboard_keymap(wl_client_t* c, int obj)
         return;
     if (obj < 0 || !c->obj[obj].used)
         return;
-    push_fd(c, WL_KEYMAP_FD);
-    static int km_logged;
-    if (!km_logged) {
-        km_logged = 1;
-        debug_puts("[wl] keymap sent\n");
-    }
+    push_out_fd(c, WL_KEYMAP_FD);
     uint32_t off = msg_begin(c, (uint32_t)obj, 0);
     msg_u32(c, 1);
     msg_u32(c, WL_KEYMAP_FD);
@@ -951,9 +949,7 @@ static int arg_fd(wl_client_t* c)
 
 static int obj_add(wl_client_t* c, uint32_t id, int type, int a)
 {
-    if (id < 2 || id >= WL_MAX_OBJECTS)
-        return 0;
-    if (c->obj[id].used)
+    if (id < 2 || id >= WL_MAX_OBJECTS || c->obj[id].used)
         return 0;
     c->obj[id].used = 1;
     c->obj[id].type = (uint8_t)type;
@@ -976,8 +972,6 @@ static void commit_surface(wl_client_t* c, wl_surface_t* s)
     if (!s->configured) {
         if (s->xdg_topl >= 0)
             send_xdg_configure(c, s);
-        else
-            s->configured = 1;
     }
 
     if (s->pending_attach) {
@@ -1503,6 +1497,13 @@ static void push_fd(wl_client_t* c, int fd)
     if (c->pending_fd_count >= WL_MAX_FDS)
         return;
     c->pending_fd[c->pending_fd_count++] = fd;
+}
+
+static void push_out_fd(wl_client_t* c, int fd)
+{
+    if (c->out_fd_count >= WL_MAX_FDS)
+        return;
+    c->out_fd[c->out_fd_count++] = fd;
 }
 
 int wl_send_fd(int cid, int fd)

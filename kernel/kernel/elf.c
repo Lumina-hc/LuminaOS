@@ -5,10 +5,10 @@
 #include <stdint.h>
 
 #define PAGE_SIZE 4096
-/* SDL3-based user apps are much larger than the original tiny examples:
-   allow up to 4 MiB of ELF and 1024 pages (4 MiB) per LOAD segment. */
+
+
 #define MAX_ELF_FILE_SIZE (4 * 1024 * 1024)
-#define ELF_MAX_PAGES    1024
+#define ELF_MAX_PAGES    2048
 
 static void free_elf_buffer(uint64_t vaddr, uint32_t pages)
 {
@@ -43,9 +43,9 @@ int elf_load(const char* path, uint64_t* entry_out, uint64_t* brk_out)
     if (buf_pages == 0) buf_pages = 1;
     if (buf_pages > ELF_MAX_PAGES) return -1;
 
-    /* Contiguous physical run: buf_vaddr is used directly as a virtual
-       address (physical RAM is identity-mapped), so the whole file must be
-       readable as one linear buffer. */
+
+
+
     uint64_t buf_vaddr = pmm_alloc_contig(buf_pages);
     if (!buf_vaddr) return -1;
 
@@ -153,6 +153,7 @@ int elf_load(const char* path, uint64_t* entry_out, uint64_t* brk_out)
         uint64_t end_addr = vaddr + memsz;
         if (end_addr > max_addr)
             max_addr = end_addr;
+
     }
 
     free_elf_buffer(buf_vaddr, buf_pages);

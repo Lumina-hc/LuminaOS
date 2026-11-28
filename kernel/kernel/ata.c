@@ -68,4 +68,4 @@ int ata_write_sector(uint32_t lba, const void* buffer)
     return -1;
 }
 
-#endif /* ATA_C */
+#endif

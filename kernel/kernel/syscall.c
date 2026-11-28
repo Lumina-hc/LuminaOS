@@ -7,6 +7,7 @@
 #include <kernel/pmm.h>
 #include <kernel/heap.h>
 #include <kernel/desktop.h>
+#include <kernel/system.h>
 #include <kernel/sched.h>
 #include <kernel/timer.h>
 #include <kernel/isr.h>
@@ -14,6 +15,11 @@
 #include <kernel/pipe.h>
 #include <kernel/wayland.h>
 #include <kernel/tty.h>
+#include <kernel/io.h>
+#include <kernel/auth.h>
+#include <kernel/config.h>
+#include <kernel/i18n.h>
+#include <kernel/time.h>
 #include <stdint.h>
 
 extern void syscall_asm(void);
@@ -249,8 +255,8 @@ static long sc_sysinfo(long a, long b, long c, long d)
     return 0;
 }
 
-/* Monotonic millisecond tick count (TIMER_HZ = 1000). Used by the SDL3
-   LUMIA port's timer driver for SDL_GetTicks / SDL_GetPerformanceCounter. */
+
+
 static long sc_get_ticks(long a, long b, long c, long d)
 {
     (void)a; (void)b; (void)c; (void)d;
@@ -397,7 +403,7 @@ static long sc_wait(long pid, long code, long c, long d)
 {
     (void)c; (void)d;
     (void)pid; (void)code;
-    /* stub */
+
     return 0;
 }
 static long sc_list_procs(long a, long b, long c, long d)
@@ -431,6 +437,146 @@ static long sc_wl_connect(long a, long b, long c, long d)
     proc_t* p = proc_current();
     if (!p) return -1;
     return wl_connect(p->pid);
+}
+
+static long sc_debug(long a, long b, long c, long d)
+{
+    (void)b; (void)c; (void)d;
+    if (a) {
+        debug_puts((const char*)a);
+    }
+    return 0;
+}
+
+static long sc_desktop_run(long a, long b, long c, long d)
+{
+    (void)b; (void)c; (void)d;
+    if (!a) return -1;
+    char buf[16];
+    const char* src = (const char*)(uintptr_t)a;
+    int i = 0;
+    while (src[i] && i < (int)sizeof(buf) - 1) { buf[i] = src[i]; i++; }
+    buf[i] = '\0';
+    desktop_launch(buf);
+    return 0;
+}
+
+static long sc_session(long a, long b, long c, long d)
+{
+    (void)d;
+    if (a == 4) {
+        char* out = (char*)(uintptr_t)b;
+        int max = (int)c;
+        const char* src = desktop_session_user();
+        if (!out || max <= 0) return 0;
+        int i = 0;
+        if (src) {
+            while (src[i] && i < max - 1) { out[i] = src[i]; i++; }
+        }
+        out[i] = '\0';
+        return i;
+    }
+    const char* name = (const char*)(uintptr_t)b;
+    char buf[16];
+    int i = 0;
+    if (name) {
+        while (name[i] && i < (int)sizeof(buf) - 1) { buf[i] = name[i]; i++; }
+    }
+    buf[i] = '\0';
+    desktop_session_result((int)a, buf);
+    return 0;
+}
+
+static long sc_auth(long a, long b, long c, long d)
+{
+    (void)d;
+    const char* user = (const char*)(uintptr_t)b;
+    const char* pass = (const char*)(uintptr_t)c;
+
+    if (a == 1) {
+        if (!user || !pass) return 0;
+        return auth_check(user, pass) ? 1 : 0;
+    }
+    if (a == 2) {
+        if (!user || !pass) return -1;
+        return auth_register(user, pass);
+    }
+    if (a == 3)
+        return auth_has_users() ? 1 : 0;
+    if (a == 4)
+        return auth_exists(user) ? 1 : 0;
+    return -1;
+}
+
+static long sc_conf(long a, long b, long c, long d)
+{
+    (void)c; (void)d;
+    if (a == 1)
+        return config_lang();
+    if (a == 2) {
+        config_set_lang((int)b);
+        i18n_set_lang((int)b);
+        return 0;
+    }
+    if (a == 3) {
+        config_set_tz((int)b);
+        time_set_tz_offset((int)b);
+        return 0;
+    }
+    if (a == 4) {
+        config_mark_done();
+        return config_save();
+    }
+    if (a == 5)
+        return config_tz();
+    if (a == 6)
+        return config_done() ? 1 : 0;
+    return -1;
+}
+
+static long sc_reboot(long a, long b, long c, long d)
+{
+    (void)a; (void)b; (void)c; (void)d;
+    system_reboot();
+    return 0;
+}
+
+static long sc_halt(long a, long b, long c, long d)
+{
+    (void)a; (void)b; (void)c; (void)d;
+    system_halt();
+    return 0;
+}
+
+static long sc_rtc(long a, long b, long c, long d)
+{
+    (void)a; (void)b; (void)c; (void)d;
+
+    uint32_t guard = 0;
+    outb(0x70, 0x0A);
+    while ((inb(0x71) & 0x80) && guard++ < 1000000) {}
+
+    outb(0x70, 0x00); int sec = inb(0x71);
+    outb(0x70, 0x02); int min = inb(0x71);
+    outb(0x70, 0x04); int hour = inb(0x71);
+    outb(0x70, 0x0B); uint8_t regB = inb(0x71);
+
+    int pm = 0;
+    if (!(regB & 0x02) && (hour & 0x80)) { pm = 1; hour &= 0x7F; }
+    if (!(regB & 0x04)) {
+        sec = (sec & 0x0F) + ((sec >> 4) * 10);
+        min = (min & 0x0F) + ((min >> 4) * 10);
+        hour = (hour & 0x0F) + ((hour >> 4) * 10);
+    }
+    if (!(regB & 0x02)) {
+        if (pm && hour < 12) hour += 12;
+        if (!pm && hour == 12) hour = 0;
+    }
+    if (sec < 0 || sec > 59) sec = 0;
+    if (min < 0 || min > 59) min = 0;
+    if (hour < 0 || hour > 23) hour = 0;
+
+    return (long)(((uint32_t)hour << 16) | ((uint32_t)min << 8) | (uint32_t)sec);
 }
 
 static long sc_wl_send(long cid, long buf, long len, long d)
@@ -519,6 +665,14 @@ static const sc_fn_t syscall_table[SYSCALL_COUNT] = {
     [SYSCALL_WL_SHM_ALLOC]   = sc_wl_shm_alloc,
     [SYSCALL_WL_SHM_MAP]     = sc_wl_shm_map,
     [SYSCALL_WL_DISCONNECT]  = sc_wl_disconnect,
+    [SYSCALL_DEBUG]          = sc_debug,
+    [SYSCALL_DESKTOP_RUN]    = sc_desktop_run,
+    [SYSCALL_REBOOT]         = sc_reboot,
+    [SYSCALL_HALT]           = sc_halt,
+    [SYSCALL_RTC]            = sc_rtc,
+    [SYSCALL_SESSION]        = sc_session,
+    [SYSCALL_AUTH]           = sc_auth,
+    [SYSCALL_CONF]           = sc_conf,
 };
 
 void syscall_init(void)

@@ -1,4 +1,4 @@
-/* standard 8x16 VGA ASCII font, glyphs 0x20..0x7F (96 x 16 bytes) */
+
 #ifndef FONT_ASCII_H
 #define FONT_ASCII_H
 #include <stdint.h>

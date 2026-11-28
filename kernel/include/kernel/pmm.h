@@ -4,7 +4,7 @@
 #include <stdint.h>
 
 #define PMM_PAGE_SIZE  4096
-#define PMM_MAX_PHYS   0x2000000
+#define PMM_MAX_PHYS   0x4000000
 #define PMM_TOTAL_PAGES (PMM_MAX_PHYS / PMM_PAGE_SIZE)
 #define PMM_BITMAP_SIZE (PMM_TOTAL_PAGES / 8)
 

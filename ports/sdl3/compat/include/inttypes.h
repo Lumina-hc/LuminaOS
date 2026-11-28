@@ -1,15 +1,15 @@
-/*
-  Minimal freestanding <inttypes.h> for the LuminaOS SDL3 port.
-  Only the fixed-width printf/scanf format macros are needed. GCC provides
-  the underlying <stdint.h> types; we define the standard format strings
-  for the LP64 data model used by LuminaOS (x86_64).
-*/
+
+
+
+
+
+
 #ifndef LUMINA_COMPAT_INTTYPES_H
 #define LUMINA_COMPAT_INTTYPES_H
 
 #include <stdint.h>
 
-/* printf length modifier for fixed-width types (LP64: long=64, int=32) */
+
 #define PRId8   "d"
 #define PRId16  "d"
 #define PRId32  "d"
@@ -121,4 +121,4 @@
 #define SCNx32  "x"
 #define SCNx64  "lx"
 
-#endif /* LUMINA_COMPAT_INTTYPES_H */
+#endif

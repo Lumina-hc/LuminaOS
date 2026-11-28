@@ -1,8 +1,8 @@
 diff --git a/CMakeLists.txt b/CMakeLists.txt
-index 94ac8c4..5357b9b 100644
+index 94ac8c4..5de479b 100644
 --- a/CMakeLists.txt
 +++ b/CMakeLists.txt
-@@ -3752,6 +3752,31 @@ elseif(NGAGE)
+@@ -3752,6 +3752,48 @@ elseif(NGAGE)
        scdv
        gdi
    )
@@ -29,12 +29,29 @@ index 94ac8c4..5357b9b 100644
 +  set(SDL_FSOPS_LUMINA 1)
 +  set(HAVE_SDL_FILESYSTEM TRUE)
 +
++  # Wayland video driver. libwayland-client/wayland-egl/wayland-cursor and
++  # xkbcommon are provided by ports/wayland (a shim over the kernel's object
++  # channel syscalls), so no pkg-config is involved and protocol code is
++  # generated ahead of CMake by ports/sdl3/build_sdl.sh.
++  sdl_glob_sources("${SDL3_SOURCE_DIR}/src/video/wayland/*.c")
++  set(SDL_VIDEO_DRIVER_WAYLAND 1)
++  set(HAVE_SDL_VIDEO TRUE)
++  sdl_include_directories(PRIVATE SYSTEM BEFORE
++    "${SDL3_BINARY_DIR}/wayland-generated-protocols")
++  file(GLOB LUMINA_WAYLAND_PROTOCOL_SOURCES
++    "${SDL3_BINARY_DIR}/wayland-generated-protocols/*-protocol.c")
++  sdl_sources(${LUMINA_WAYLAND_PROTOCOL_SOURCES})
++
++  # SDL_IOReady(), used by the Wayland driver to wait on the display channel.
++  sdl_sources("${SDL3_SOURCE_DIR}/src/core/unix/SDL_poll.c")
++  sdl_sources("${SDL3_SOURCE_DIR}/src/core/unix/SDL_appid.c")
++
 +  # SDL_uclibc provides the bundled libm (src/libm/*.c); SDL_malloc.c uses
 +  # dlmalloc with a static-arena sbrk() from the compat libc.
  endif()
  
  sdl_sources(${SDL3_SOURCE_DIR}/src/dialog/SDL_dialog.c)
-@@ -4005,7 +4030,7 @@ endif()
+@@ -4005,7 +4047,7 @@ endif()
  # We always need to have threads and timers around
  if(NOT HAVE_SDL_THREADS)
    # The Emscripten and N-Gage platform has been carefully vetted to work without threads
@@ -43,7 +60,7 @@ index 94ac8c4..5357b9b 100644
      set(SDL_THREADS_DISABLED 1)
      sdl_glob_sources(
        "${SDL3_SOURCE_DIR}/src/thread/generic/*.c"
-@@ -4035,8 +4060,15 @@ endif()
+@@ -4035,8 +4077,15 @@ endif()
  
  # config variables may contain generator expression, so we need to generate SDL_build_config.h in 2 steps:
  # 1. replace all `#cmakedefine`'s and `@abc@`
@@ -107,10 +124,10 @@ index a1658c2..cdfb3f8 100644
  #include "SDL_build_config_minimal.h"
 diff --git a/include/build_config/SDL_build_config_lumina.h b/include/build_config/SDL_build_config_lumina.h
 new file mode 100644
-index 0000000..38a372e
+index 0000000..066aebf
 --- /dev/null
 +++ b/include/build_config/SDL_build_config_lumina.h
-@@ -0,0 +1,91 @@
+@@ -0,0 +1,97 @@
 +/*
 +  Simple DirectMedia Layer
 +  Copyright (C) 1997-2026 Sam Lantinga <slouken@libsdl.org>
@@ -174,6 +191,11 @@ index 0000000..38a372e
 +/* No threads: generic stubs are compiled by CMake (mirrors Emscripten/N-Gage). */
 +#define SDL_THREADS_DISABLED 1
 +
++/* dlmalloc must not fall back to mmap(): the only mmap here is the Wayland
++   shared-memory channel, so all heap growth goes through sbrk() instead. */
++#define HAVE_MMAP 0
++#define MMAP_CLEARS 0
++
 +/* ---- subsystems: turn almost everything off ----
 +   These mirror the -DSDL_* options passed by ports/sdl3/build_sdl.sh; since
 +   this header replaces CMake's generated config, the DISABLED macros must be
@@ -194,6 +216,7 @@ index 0000000..38a372e
 +
 +/* ---- the LUMINA native drivers ---- */
 +#define SDL_VIDEO_DRIVER_LUMINA 1
++#define SDL_VIDEO_DRIVER_WAYLAND 1
 +#define SDL_FILESYSTEM_LUMINA 1
 +#define SDL_FSOPS_LUMINA 1
 +
@@ -679,10 +702,10 @@ index 6a75e19..55d9511 100644
  #ifdef SDL_INPUT_LINUXEV
 diff --git a/src/video/lumina/SDL_luminaevents.c b/src/video/lumina/SDL_luminaevents.c
 new file mode 100644
-index 0000000..6f95287
+index 0000000..35c06c5
 --- /dev/null
 +++ b/src/video/lumina/SDL_luminaevents.c
-@@ -0,0 +1,93 @@
+@@ -0,0 +1,104 @@
 +/*
 +  LuminaOS SDL3 video driver - event pump.
 +
@@ -745,6 +768,17 @@ index 0000000..6f95287
 +    x = lumina_mouse_x();
 +    y = lumina_mouse_y();
 +    if (window) {
++        int gx = lumina_gfx_w();
++        int gy = lumina_gfx_h();
++        int ww = window->w, wh = window->h;
++        if (gx > 0 && gy > 0 && ww > 0 && wh > 0 && (gx != ww || gy != wh)) {
++            x = x * ww / gx;
++            y = y * wh / gy;
++            if (x < 0) x = 0;
++            if (y < 0) y = 0;
++            if (x >= ww) x = ww - 1;
++            if (y >= wh) y = wh - 1;
++        }
 +        SDL_SendMouseMotion(now, window, 0, false, (float)x, (float)y);
 +    }
 +
@@ -902,6 +936,35 @@ index 0000000..1e33d93
 +}
 +
 +#endif /* SDL_VIDEO_DRIVER_LUMINA */
+diff --git a/src/video/lumina/SDL_luminastubs.c b/src/video/lumina/SDL_luminastubs.c
+new file mode 100644
+index 0000000..9f199de
+--- /dev/null
++++ b/src/video/lumina/SDL_luminastubs.c
+@@ -0,0 +1,23 @@
++/*
++  LuminaOS platform stubs that the Wayland video driver expects from the
++  Unix dialog backend. LuminaOS has no DBus/zenity, so message boxes are
++  unsupported (the dummy dialog driver is used for the SDL dialog API).
++*/
++
++#include "SDL_internal.h"
++
++#ifdef SDL_VIDEO_DRIVER_WAYLAND
++
++#include <SDL3/SDL_messagebox.h>
++
++bool SDL_Zenity_ShowMessageBox(const SDL_MessageBoxData *messageboxdata,
++                               int *buttonID)
++{
++    (void)messageboxdata;
++    if (buttonID) {
++        *buttonID = -1;
++    }
++    return SDL_SetError("Message boxes are not supported on LuminaOS");
++}
++
++#endif
 diff --git a/src/video/lumina/SDL_luminavideo.c b/src/video/lumina/SDL_luminavideo.c
 new file mode 100644
 index 0000000..a0168de

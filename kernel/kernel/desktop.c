@@ -11,6 +11,7 @@
 #include <kernel/io.h>
 #include <kernel/sched.h>
 #include <kernel/wayland.h>
+#include <kernel/config.h>
 #include <kernel/tty.h>
 #include <stdint.h>
 
@@ -63,8 +64,6 @@ static const desktop_icon_t icons[] = {
     { "About",    0xE0913A, "ABOUT.ELF",    APP_LAUNCH },
     { "System",   0x9B8CFF, "SYSTEM.ELF",   APP_LAUNCH },
     { "Terminal", 0x2FBF9F, "TERMINAL.ELF", APP_LAUNCH },
-    { "SDL Demo", 0x8A6BFF, "SDLDEMO.ELF",  APP_LAUNCH },
-    { "Wayland",  0x4CC2FF, "WAYLAND.ELF",  APP_LAUNCH },
     { "Reboot",   0xE05A5A, 0,              APP_REBOOT },
     { "Shutdown", 0x8A93A6, 0,              APP_HALT  },
 };
@@ -93,6 +92,15 @@ static int g_wl_hover_sid;
 static int g_wl_kb_sid;
 static int g_wl_mods;
 static int g_wl_ext_pending;
+static char g_pending_elf[16];
+static int g_pending_on;
+
+static int g_sess_mode;
+static int g_sess_stage;
+static int g_sess_code;
+static char g_sess_user[16];
+static uint64_t g_sess_advance_at;
+static uint64_t g_sess_stage_at;
 
 #define DT_MAX_WIN 4
 
@@ -104,6 +112,7 @@ typedef struct {
     int stride;
     int wl_sid;
     int wl_client;
+    int bg;
     char wl_title[WL_MAX_TITLE];
 } dt_win_t;
 
@@ -190,6 +199,41 @@ proc_t* desktop_foreground(void)
     return g_foreground;
 }
 
+void desktop_launch(const char* elf)
+{
+    if (!elf || !elf[0]) return;
+    int i = 0;
+    while (elf[i] && i < (int)sizeof(g_pending_elf) - 1) { g_pending_elf[i] = elf[i]; i++; }
+    g_pending_elf[i] = '\0';
+    g_pending_on = 1;
+}
+
+void desktop_begin_session(void)
+{
+    g_sess_mode = 1;
+    g_sess_stage = 0;
+    g_sess_code = 0;
+    g_sess_user[0] = '\0';
+    g_sess_advance_at = 0;
+    g_sess_stage_at = timer_ticks();
+}
+
+void desktop_session_result(int code, const char* user)
+{
+    g_sess_code = code;
+    int i = 0;
+    if (user) {
+        while (user[i] && i < (int)sizeof(g_sess_user) - 1) { g_sess_user[i] = user[i]; i++; }
+    }
+    g_sess_user[i] = '\0';
+    g_sess_advance_at = timer_ticks() + 200;
+}
+
+const char* desktop_session_user(void)
+{
+    return g_user;
+}
+
 static void dt_add_min(proc_t* p)
 {
     for (int i = 0; i < g_min_count; i++)
@@ -246,6 +290,13 @@ static int dt_win_has_free(void)
     return 0;
 }
 
+static int dt_bg_live(void)
+{
+    for (int i = 0; i < DT_MAX_WIN; i++)
+        if (g_wins[i].proc && g_wins[i].bg) return 1;
+    return 0;
+}
+
 static dt_win_t* dt_win_alloc(proc_t* p)
 {
     for (int i = 0; i < DT_MAX_WIN; i++) {
@@ -258,6 +309,7 @@ static dt_win_t* dt_win_alloc(proc_t* p)
             g_wins[i].stride = 0;
             g_wins[i].wl_sid = 0;
             g_wins[i].wl_client = 0;
+            g_wins[i].bg = 0;
             g_wins[i].wl_title[0] = '\0';
             return &g_wins[i];
         }
@@ -279,6 +331,7 @@ static void dt_win_release(proc_t* p, int* rx, int* ry, int* rw, int* rh)
             g_wins[i].proc = 0;
             g_wins[i].wl_sid = 0;
             g_wins[i].wl_client = 0;
+            g_wins[i].bg = 0;
             g_wins[i].wl_title[0] = '\0';
             return;
         }
@@ -289,11 +342,11 @@ static void dt_win_release(proc_t* p, int* rx, int* ry, int* rw, int* rh)
 static dt_win_t* dt_win_at(int x, int y)
 {
     dt_win_t* fg = g_foreground ? dt_win_of(g_foreground) : 0;
-    if (fg && !fg->proc->minimized && x >= fg->x && x < fg->x + fg->w && y >= fg->y && y < fg->y + fg->h)
+    if (fg && !fg->proc->minimized && !fg->bg && x >= fg->x && x < fg->x + fg->w && y >= fg->y && y < fg->y + fg->h)
         return fg;
     for (int i = DT_MAX_WIN - 1; i >= 0; i--) {
         dt_win_t* w = &g_wins[i];
-        if (!w->proc || w == fg || w->proc->minimized) continue;
+        if (!w->proc || w == fg || w->proc->minimized || w->bg) continue;
         if (x >= w->x && x < w->x + w->w && y >= w->y && y < w->y + w->h) return w;
     }
     return 0;
@@ -310,7 +363,7 @@ static void dt_win_client(const dt_win_t* w, int* px, int* py, int* pw, int* ph)
 static proc_t* dt_pick_focus(void)
 {
     for (int i = DT_MAX_WIN - 1; i >= 0; i--)
-        if (g_wins[i].proc && !g_wins[i].proc->minimized) return g_wins[i].proc;
+        if (g_wins[i].proc && !g_wins[i].proc->minimized && !g_wins[i].bg) return g_wins[i].proc;
     return 0;
 }
 
@@ -562,6 +615,14 @@ static void dt_select_client(void)
         gfx_clear_window();
         return;
     }
+    if (w->bg) {
+        int sc = scr_w() / (w->sw > 0 ? w->sw : scr_w());
+        if (sc < 1) sc = 1;
+        gfx_set_window(0, 0, scr_w(), scr_h());
+        gfx_set_window_scale(sc);
+        gfx_set_window_surface(w->surf, w->sw, w->sh);
+        return;
+    }
     int cx, cy, cw, ch;
     dt_win_client(w, &cx, &cy, &cw, &ch);
     gfx_set_window(cx, cy, cw, ch);
@@ -609,23 +670,35 @@ static void dt_paint_rect(int rx, int ry, int rw, int rh)
 
     gfx_clear_window();
     gfx_begin();
-    dt_draw_wallpaper_rect(rx, ry, rw, rh);
 
-    for (int i = 0; i < ICON_COUNT; i++) {
-        int ix = icon_x(i) - 10, iy = icon_y(i) - 10;
-        int iw = ICON_W + 20, ih = ICON_H + ICON_LABEL_H + 20;
-        if (ix + iw <= rx || rx + rw <= ix || iy + ih <= ry || ry + rh <= iy) continue;
-        dt_draw_icon(i, i == g_hover_icon);
+    dt_win_t* bgw = 0;
+    for (int i = 0; i < DT_MAX_WIN; i++) {
+        if (g_wins[i].proc && g_wins[i].bg && g_wins[i].surf) { bgw = &g_wins[i]; break; }
     }
 
-    int ty = H - TASKBAR_H;
-    if (!(ry + rh <= ty || ty + TASKBAR_H <= ry))
-        dt_draw_taskbar(g_user);
+    if (bgw) {
+        int bs = bgw->sw > 0 ? scr_w() / bgw->sw : 1;
+        if (bs < 1) bs = 1;
+        gfx_blit_to_back_scaled(bgw->surf, bgw->stride, bgw->sw, bgw->sh, bs, rx, ry, rw, rh);
+    } else {
+        dt_draw_wallpaper_rect(rx, ry, rw, rh);
+
+        for (int i = 0; i < ICON_COUNT; i++) {
+            int ix = icon_x(i) - 10, iy = icon_y(i) - 10;
+            int iw = ICON_W + 20, ih = ICON_H + ICON_LABEL_H + 20;
+            if (ix + iw <= rx || rx + rw <= ix || iy + ih <= ry || ry + rh <= iy) continue;
+            dt_draw_icon(i, i == g_hover_icon);
+        }
+
+        int ty = H - TASKBAR_H;
+        if (!(ry + rh <= ty || ty + TASKBAR_H <= ry))
+            dt_draw_taskbar(g_user);
+    }
 
     for (int pass = 0; pass < 2; pass++) {
         for (int i = 0; i < DT_MAX_WIN; i++) {
             dt_win_t* w = &g_wins[i];
-            if (!w->proc || w->proc->minimized) continue;
+            if (!w->proc || w->proc->minimized || w->bg) continue;
             int focused = (w->proc == g_foreground);
             if ((pass == 0 && focused) || (pass == 1 && !focused)) continue;
             if (w->x + w->w + 2 <= rx || rx + rw <= w->x - 2) continue;
@@ -892,6 +965,14 @@ static void dt_wl_tick(void)
         }
         w->wl_title[n] = '\0';
 
+        if (!w->bg && si.title[0] == '@' && si.title[1] == 'b' && si.title[2] == 'g') {
+            w->bg = 1;
+            w->x = 0;
+            w->y = 0;
+            w->w = scr_w();
+            w->h = scr_h();
+        }
+
         if (si.mapped && si.pixels) {
             w->surf = si.pixels;
             w->sw = si.w;
@@ -902,6 +983,13 @@ static void dt_wl_tick(void)
             w->sw = 0;
             w->sh = 0;
             w->stride = 0;
+        }
+
+        if (w->bg) {
+            if (si.is_new || si.dirty || resized)
+                dt_repaint_rect(0, 0, scr_w(), scr_h());
+            wl_surface_presented(si.id);
+            continue;
         }
 
         if (si.is_new || resized) {
@@ -1136,12 +1224,56 @@ static void dt_dbg_hex(uint64_t v)
         tty_putchar(hx[(v >> i) & 0xF]);
 }
 
+static void dt_session_step(void)
+{
+    if (!g_sess_mode) return;
+
+    if (g_sess_stage == 0) {
+        g_sess_stage = config_done() ? 2 : 1;
+        g_sess_stage_at = timer_ticks();
+        desktop_launch(g_sess_stage == 1 ? "SETUP.ELF" : "LOGIN.ELF");
+        return;
+    }
+
+    int advance = 0;
+    if (g_sess_advance_at && timer_ticks() >= g_sess_advance_at)
+        advance = 1;
+    else if (timer_ticks() - g_sess_stage_at > 5000 && !dt_bg_live())
+        advance = 1;
+    if (!advance) return;
+
+    g_sess_advance_at = 0;
+    g_sess_stage_at = timer_ticks();
+
+    if (g_sess_stage == 1) {
+        g_sess_stage = 2;
+        desktop_launch("LOGIN.ELF");
+        return;
+    }
+
+    if (g_sess_stage == 2) {
+        if (g_sess_code == 1 && g_sess_user[0])
+            g_user = g_sess_user;
+        else {
+            g_sess_user[0] = '\0';
+            g_user = "guest";
+        }
+        g_sess_stage = 3;
+        desktop_launch("SHELL.ELF");
+        return;
+    }
+}
+
 int desktop_run(int fs_ready, const char* user)
 {
     (void)fs_ready;
     g_user = user;
 
     dt_init_surfaces();
+
+    int boot_frames = 0;
+    int shell_started = 0;
+    uint64_t boot_start = timer_ticks();
 
     int prev_x = -1;
     int prev_y = -1;
@@ -1169,11 +1301,30 @@ int desktop_run(int fs_ready, const char* user)
             if (z && z->state == PROC_ZOMBIE) dt_close_proc(z);
         }
 
+        if (g_sess_mode) {
+            shell_started = 1;
+            dt_session_step();
+        } else if (!shell_started && timer_ticks() - boot_start >= 1200) {
+            shell_started = 1;
+            desktop_launch("SHELL.ELF");
+        }
+
         proc_t* next = sched_pick_ready();
         if (next) {
             dt_run_proc(next);
             continue;
         }
+        if (g_pending_on) {
+            g_pending_on = 0;
+            char title[16];
+            int i = 0;
+            while (g_pending_elf[i] && g_pending_elf[i] != '.' && i < 15) { title[i] = g_pending_elf[i]; i++; }
+            title[i] = '\0';
+            dt_run_app(title, g_pending_elf, user);
+            continue;
+        }
+        boot_frames++;
+
         if (need_full) {
             need_full = 0;
             last_sec = timer_ticks() / 1000;
@@ -1191,7 +1342,7 @@ int desktop_run(int fs_ready, const char* user)
         int my = mouse_y();
 
         int hover = -1;
-        if (!g_foreground) {
+        if (!g_foreground && !dt_bg_live()) {
             for (int i = 0; i < ICON_COUNT; i++)
                 if (dt_point_in(mx, my, icon_x(i), icon_y(i), ICON_W, ICON_H + ICON_LABEL_H)) { hover = i; break; }
         }
@@ -1207,9 +1358,22 @@ int desktop_run(int fs_ready, const char* user)
                     wl_input_leave(g_wl_hover_sid);
                 wl_input_motion(cw->wl_sid, mx - cw->x - 1, my - cw->y - 41);
                 g_wl_hover_sid = cw->wl_sid;
-            } else if (g_wl_hover_sid) {
-                wl_input_leave(g_wl_hover_sid);
-                g_wl_hover_sid = 0;
+            } else {
+                dt_win_t* bgw = 0;
+                for (int i = 0; i < DT_MAX_WIN; i++) {
+                    if (g_wins[i].proc && g_wins[i].bg && g_wins[i].wl_sid) { bgw = &g_wins[i]; break; }
+                }
+                if (bgw) {
+                    if (g_wl_hover_sid && g_wl_hover_sid != bgw->wl_sid)
+                        wl_input_leave(g_wl_hover_sid);
+                    int bs = bgw->sw > 0 ? scr_w() / bgw->sw : 1;
+                    if (bs < 1) bs = 1;
+                    wl_input_motion(bgw->wl_sid, mx / bs, my / bs);
+                    g_wl_hover_sid = bgw->wl_sid;
+                } else if (g_wl_hover_sid) {
+                    wl_input_leave(g_wl_hover_sid);
+                    g_wl_hover_sid = 0;
+                }
             }
         }
 
@@ -1270,7 +1434,11 @@ int desktop_run(int fs_ready, const char* user)
 
         if (g_wl_press_down && !mouse_left() && g_wl_press_sid) {
             dt_win_t* cw = dt_win_by_wl(g_wl_press_sid);
-            if (cw)
+            if (cw && cw->bg) {
+                int bs = cw->sw > 0 ? scr_w() / cw->sw : 1;
+                if (bs < 1) bs = 1;
+                wl_input_button(g_wl_press_sid, 0x110, 0, mx / bs, my / bs);
+            } else if (cw)
                 wl_input_button(g_wl_press_sid, 0x110, 0,
                                 mx - cw->x - 1, my - cw->y - 41);
             g_wl_press_sid = 0;
@@ -1308,8 +1476,19 @@ int desktop_run(int fs_ready, const char* user)
                     g_wl_press_sid = cw->wl_sid;
                 }
             } else if (mouse_click_consume()) {
+                dt_win_t* bgw = 0;
+                for (int i = 0; i < DT_MAX_WIN; i++) {
+                    if (g_wins[i].proc && g_wins[i].bg && g_wins[i].wl_sid) { bgw = &g_wins[i]; break; }
+                }
                 int handled = 0;
-                for (int i = 0; i < ICON_COUNT; i++) {
+                if (bgw) {
+                    handled = 1;
+                    int bs = bgw->sw > 0 ? scr_w() / bgw->sw : 1;
+                    if (bs < 1) bs = 1;
+                    wl_input_button(bgw->wl_sid, 0x110, 1, mx / bs, my / bs);
+                    g_wl_press_sid = bgw->wl_sid;
+                }
+                for (int i = 0; i < ICON_COUNT && !handled; i++) {
                     if (dt_point_in(mx, my, icon_x(i), icon_y(i), ICON_W, ICON_H + ICON_LABEL_H)) {
                         handled = 1;
                         if (icons[i].action == APP_REBOOT) {

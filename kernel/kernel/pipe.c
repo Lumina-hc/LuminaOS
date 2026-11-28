@@ -81,7 +81,7 @@ int pipe_write(int fd, const void* src, int len)
         int space = p->tail > p->head ? (p->tail - p->head - 1) : (p->size - p->head - 1);
         if (space < 0) space = 0;
         if (p->head == p->tail) {
-            /* full? if no space, return what we put or -EAGAIN semantics; return put if partial */
+
             if (space == 0 && put == 0) return 0;
             if (space == 0) return put;
         }

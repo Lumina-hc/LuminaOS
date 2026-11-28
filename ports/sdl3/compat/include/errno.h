@@ -1,8 +1,8 @@
-/*
-  Minimal freestanding <errno.h> for the LuminaOS SDL3 port.
-  SDL's bundled dlmalloc assigns `errno = ENOMEM` on failure; a single
-  global errno lvalue is sufficient in the single-threaded LUMINA build.
-*/
+
+
+
+
+
 #ifndef LUMINA_COMPAT_ERRNO_H
 #define LUMINA_COMPAT_ERRNO_H
 
@@ -18,7 +18,8 @@ extern int errno;
 #define EACCES  13
 #define EEXIST  17
 #define EINVAL  22
+#define EPIPE   32
 #define ENOSYS  38
 #define EOVERFLOW 75
 
-#endif /* LUMINA_COMPAT_ERRNO_H */
+#endif

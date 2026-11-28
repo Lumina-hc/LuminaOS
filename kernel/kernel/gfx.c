@@ -39,6 +39,7 @@ static int win_surf_h;
 
 static uint32_t* surf_next;
 static uint32_t* surf_end;
+static int win_scale = 1;
 
 static int win_off_x;
 static int win_off_y;
@@ -227,11 +228,36 @@ void gfx_blit_to_back_stride(const uint32_t* src, int stride, int sw, int sh,
     }
 }
 
+void gfx_blit_to_back_scaled(const uint32_t* src, int stride, int sw, int sh,
+                             int scale, int cx, int cy, int cw, int ch)
+{
+    if (!src || !back || scale < 1) return;
+    if (stride <= 0) stride = sw;
+    if (cx < 0) { cw += cx; cx = 0; }
+    if (cy < 0) { ch += cy; cy = 0; }
+    if (cx + cw > gfx_w) cw = gfx_w - cx;
+    if (cy + ch > gfx_h) ch = gfx_h - cy;
+    if (cw <= 0 || ch <= 0) return;
+
+    for (int y = cy; y < cy + ch; y++) {
+        int sy = y / scale;
+        if (sy >= sh) break;
+        const uint32_t* s = src + sy * stride;
+        uint32_t* d = back + y * gfx_stride;
+        int sxmax = cw / scale + 1;
+        for (int x = cx; x < cx + cw; x++) {
+            int sx = x / scale;
+            if (sx >= sw) break;
+            d[x] = s[sx];
+        }
+        (void)sxmax;
+    }
+}
+
 void gfx_begin(void)
 {
     fb = (win_active && win_surf) ? win_surf : back;
 }
-
 static void gfx_cursor_erase(void)
 {
     if (cur_last_x < 0) return;
@@ -268,6 +294,12 @@ void gfx_flush_rect(int x, int y, int w, int h)
 void gfx_flush(void)
 {
     if (win_active && win_surf) {
+        if (win_scale > 1) {
+            gfx_blit_to_back_scaled(win_surf, 0, win_surf_w, win_surf_h,
+                                    win_scale, 0, 0, gfx_w, gfx_h);
+            gfx_flush_rect(0, 0, gfx_w, gfx_h);
+            return;
+        }
         gfx_blit_to_back(win_surf, win_surf_w, win_surf_h, win_clip_x, win_clip_y, 0, 0, gfx_w, gfx_h);
         gfx_flush_rect(win_clip_x, win_clip_y, win_clip_w, win_clip_h);
         return;
@@ -352,8 +384,14 @@ int gfx_height(void)
     return gfx_h;
 }
 
+void gfx_set_window_scale(int scale)
+{
+    win_scale = scale >= 1 ? scale : 1;
+}
+
 void gfx_set_window(int x, int y, int w, int h)
 {
+    win_scale = 1;
     win_off_x = x;
     win_off_y = y;
     win_clip_x = x;

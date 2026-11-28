@@ -48,8 +48,11 @@ $C_FILES = @(
     "kernel\kernel\pipe.c",
     "kernel\kernel\syscall.c",
     "kernel\kernel\wayland.c",
+    "kernel\kernel\config.c",
+    "kernel\kernel\auth.c",
+    "kernel\kernel\i18n.c",
+    "kernel\kernel\time.c",
     "users\services\render.c",
-    "users\services\password_services.c",
     "kernel\arch\x86_64\gdt.c",
     "kernel\arch\x86_64\idt.c",
     "kernel\arch\x86_64\isr.c",
@@ -151,16 +154,14 @@ function Write-HddFile {
     $null = $fs.Read($fat, 0, $fat.Length)
 
     $clusterList = [System.Collections.Generic.List[uint16]]::new()
-    $first = 0
-    for ($c = 2; $c -lt ($spf * $bps / 2); $c++) {
-        $entry = [uint16]($fat[$c * 2] -bor ($fat[$c * 2 + 1] -shl 8))
-        if ($entry -eq 0) {
-            if ($first -eq 0) { $first = $c }
-            $clusterList.Add($c)
-            if ($clusterList.Count -ge $clusters) { break }
-        }
+    if (-not (Get-Variable -Name HddNextCluster -Scope Script -ErrorAction SilentlyContinue)) {
+        $script:HddNextCluster = 2
     }
-    if ($clusterList.Count -lt $clusters) { $fs.Close(); throw "hdd.img out of space" }
+    $first = $script:HddNextCluster
+    for ($k = 0; $k -lt $clusters; $k++) {
+        $clusterList.Add([uint16]($first + $k))
+    }
+    $script:HddNextCluster = $first + $clusters
 
     for ($i = 0; $i -lt $clusterList.Count; $i++) {
         $next = if ($i -lt $clusterList.Count - 1) { $clusterList[$i + 1] } else { 0xFFF8 }
@@ -281,7 +282,7 @@ if (Test-Path $FONT_BIN) {
     Write-Host "  FONT16.BIN written"
 }
 
-$APPS = @("about", "files", "notepad", "system", "terminal", "worker")
+$APPS = @("worker")
 foreach ($app in $APPS) {
     $src = "$SDK\examples\$app.c"
     if (-not (Test-Path $src)) { continue }
@@ -296,41 +297,22 @@ foreach ($app in $APPS) {
     }
 }
 
-# --- Wayland client demo (lives in the OS repo, not the SDK) ---------------
-$WL_DEMO = "$ROOT\users\apps\wayland_demo.c"
-if (Test-Path $WL_DEMO) {
+$UEFI_SCRIPT = "$ROOT\build_uefi.ps1"
+$SDL_APPS = "$ROOT\ports\sdl3\apps"
+if (Get-Command bash -ErrorAction SilentlyContinue) {
+    $sdlPrev2 = $ErrorActionPreference
     $ErrorActionPreference = "Continue"
-    & "$SDK\build_app.ps1" -Source $WL_DEMO -OutputDir "$SDK\out"
-    $ErrorActionPreference = $prev
-    $elf = "$SDK\out\wayland_demo.elf"
-    if (Test-Path $elf) {
-        Write-HddFile $HDD "WAYLAND.ELF" ([System.IO.File]::ReadAllBytes($elf))
-        Write-Host "  WAYLAND.ELF written"
-    }
-}
-
-# --- SDL3 demo (optional) -------------------------------------------------
-# Build it with ports/sdl3/build_sdl.sh + ports/sdl3/demo/build_demo.sh,
-# or let this script do it when the required tools are available.
-$SDL_DEMO = "$ROOT/ports/sdl3/demo/demo.elf"
-if (-not (Test-Path $SDL_DEMO)) {
-    $canBuildSDL = (Get-Command bash -ErrorAction SilentlyContinue) -and
-                   (Get-Command cmake -ErrorAction SilentlyContinue) -and
-                   (Get-Command x86_64-elf-gcc -ErrorAction SilentlyContinue)
-    if ($canBuildSDL) {
-        Write-Host "Building SDL3 port + demo..."
-        $sdlPrev = $ErrorActionPreference
-        $ErrorActionPreference = "Continue"
-        & bash "$ROOT/ports/sdl3/build_sdl.sh"
-        & bash "$ROOT/ports/sdl3/demo/build_demo.sh"
-        $ErrorActionPreference = $sdlPrev
-    }
-}
-if (Test-Path $SDL_DEMO) {
-    Write-HddFile $HDD "SDLDEMO.ELF" ([System.IO.File]::ReadAllBytes($SDL_DEMO))
-    Write-Host "  SDLDEMO.ELF written"
+    & bash "$SDL_APPS/build_apps.sh" | Out-Null
+    $ErrorActionPreference = $sdlPrev2
 } else {
-    Write-Host "  SDLDEMO.ELF skipped (run ports/sdl3/build_sdl.sh then demo/build_demo.sh)"
+    Write-Host "  SDL apps skipped (bash not available)"
+}
+if (Test-Path $SDL_APPS) {
+    foreach ($elf in Get-ChildItem -LiteralPath $SDL_APPS -Filter *.elf -File) {
+        $name = $elf.BaseName.ToUpper() + ".ELF"
+        Write-HddFile $HDD $name ([System.IO.File]::ReadAllBytes($elf.FullName))
+        Write-Host "  $name written (SDL3)"
+    }
 }
 
 $UEFI_SCRIPT = "$ROOT\build_uefi.ps1"

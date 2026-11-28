@@ -18,6 +18,21 @@ static void lumina_exit(void)
     for (;;) { }
 }
 
+/* Route diagnostics to the kernel debug console. */
+extern long write(int fd, const void *buf, unsigned long count);
+
+static void log_line(const char *s)
+{
+    unsigned long n = 0;
+    if (!s) {
+        s = "(null)";
+    }
+    while (s[n]) {
+        n++;
+    }
+    write(2, s, n);
+}
+
 static void draw(SDL_Surface *surface, int frame)
 {
     Uint32 *pixels = (Uint32 *)surface->pixels;
@@ -48,21 +63,32 @@ void _start(void)
     SDL_SetMainReady();
 
     if (!SDL_Init(SDL_INIT_VIDEO)) {
+        log_line("SDL_Init failed: ");
+        log_line(SDL_GetError());
         lumina_exit();
     }
+
+    log_line("video driver: ");
+    log_line(SDL_GetCurrentVideoDriver());
 
     window = SDL_CreateWindow("SDL3 on LuminaOS", 320, 200, 0);
     if (!window) {
+        log_line("CreateWindow failed: ");
+        log_line(SDL_GetError());
         SDL_Quit();
         lumina_exit();
     }
+    log_line("window ok");
 
     surface = SDL_GetWindowSurface(window);
     if (!surface) {
+        log_line("GetWindowSurface failed: ");
+        log_line(SDL_GetError());
         SDL_DestroyWindow(window);
         SDL_Quit();
         lumina_exit();
     }
+    log_line("surface ok");
 
     while (!quit) {
         while (SDL_PollEvent(&event)) {
@@ -71,6 +97,10 @@ void _start(void)
             }
         }
         draw(surface, frame++);
+        if (frame == 1) {
+            log_line("first frame drawn");
+            log_line(SDL_GetError());
+        }
         SDL_UpdateWindowSurface(window);
         SDL_Delay(16);
     }

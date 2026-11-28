@@ -50,7 +50,15 @@
 #define SYSCALL_WL_SHM_ALLOC    44
 #define SYSCALL_WL_SHM_MAP      45
 #define SYSCALL_WL_DISCONNECT   46
-#define SYSCALL_COUNT           47
+#define SYSCALL_DEBUG           47
+#define SYSCALL_DESKTOP_RUN     48
+#define SYSCALL_REBOOT          49
+#define SYSCALL_HALT            50
+#define SYSCALL_RTC             51
+#define SYSCALL_SESSION         52
+#define SYSCALL_AUTH            53
+#define SYSCALL_CONF            54
+#define SYSCALL_COUNT           55
 
 typedef struct {
     uint32_t mem_total_kb;

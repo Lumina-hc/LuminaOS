@@ -29,10 +29,13 @@ void gfx_blit_to_back(const uint32_t* src, int sw, int sh, int dx, int dy,
                       int cx, int cy, int cw, int ch);
 void gfx_blit_to_back_stride(const uint32_t* src, int stride, int sw, int sh,
                              int dx, int dy, int cx, int cy, int cw, int ch);
+void gfx_blit_to_back_scaled(const uint32_t* src, int stride, int sw, int sh,
+                             int scale, int cx, int cy, int cw, int ch);
 void gfx_draw_cursor_abs(int x, int y);
 void gfx_cursor_show(int x, int y);
 void gfx_cursor_reset(void);
 int gfx_window_w(void);
 int gfx_window_h(void);
+void gfx_set_window_scale(int scale);
 
 #endif

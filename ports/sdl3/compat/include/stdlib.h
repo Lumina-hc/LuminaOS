@@ -1,12 +1,12 @@
-/*
-  Minimal freestanding <stdlib.h> for the LuminaOS SDL3 port.
 
-  SDL's minimal config does not call libc malloc/free directly, but GCC's
-  own <xmmintrin.h> -> <mm_malloc.h> (pulled in by SDL_intrin.h) includes
-  <stdlib.h> and needs declarations for the allocation family. Declaring
-  them here satisfies the header; SDL's own bundled allocator provides the
-  actual SDL_malloc/SDL_free implementations used at runtime.
-*/
+
+
+
+
+
+
+
+
 #ifndef LUMINA_COMPAT_STDLIB_H
 #define LUMINA_COMPAT_STDLIB_H
 
@@ -23,4 +23,7 @@ unsigned long int strtoul(const char *nptr, char **endptr, int base);
 int abs(int j);
 long labs(long j);
 
-#endif /* LUMINA_COMPAT_STDLIB_H */
+int mkostemp(char *template, int flags);
+char *getenv(const char *name);
+
+#endif

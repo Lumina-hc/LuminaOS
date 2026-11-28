@@ -8,6 +8,7 @@ SDL="$ROOT/third_party/SDL"
 SDK="$ROOT/third_party/LuminaOS-SDK"
 COMPAT="$ROOT/ports/sdl3/compat"
 LIB="$ROOT/ports/sdl3/lib/libSDL3.a"
+WLLIB="$ROOT/ports/wayland/lib/libwayland.a"
 OUT="$(dirname "$0")/demo.elf"
 
 CFLAGS=(-ffreestanding -nostdlib -fno-pic -fno-pie -m64
@@ -31,7 +32,7 @@ echo "=== Linking demo.elf ==="
 # references; a second copy would cause multiple-definition errors.
 # --gc-sections drops the unused SDL code; -e _start keeps the entry point.
 x86_64-elf-ld -T "$SDK/elf.ld" --gc-sections -e _start -o "$OUT" \
-    "$WORK/demo.o" "$WORK/libc.o" "$LIB"
+    "$WORK/demo.o" "$WORK/libc.o" "$LIB" "$WLLIB"
 
 echo "=== Result ==="
 ls -lh "$OUT"
